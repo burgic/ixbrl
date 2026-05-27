@@ -2,8 +2,10 @@ import type {
   CT600Filing,
   TaxComputationResult,
   CapitalAllowancesComputed,
+  RDComputationResult,
   FinancialYearSplit,
   CT600Boxes,
+  RDClaimInput,
 } from './types.js';
 
 interface CTRate {
@@ -50,6 +52,10 @@ function financialYearForDate(date: Date): number {
   return date.getMonth() < 3 ? date.getFullYear() - 1 : date.getFullYear();
 }
 
+function daysBetweenInclusive(from: Date, to: Date): number {
+  return Math.round((to.getTime() - from.getTime()) / (1000 * 60 * 60 * 24)) + 1;
+}
+
 function splitByFinancialYear(startDate: string, endDate: string): Array<{ year: number; days: number }> {
   const start = new Date(startDate + 'T00:00:00');
   const end = new Date(endDate + 'T00:00:00');
@@ -58,18 +64,22 @@ function splitByFinancialYear(startDate: string, endDate: string): Array<{ year:
   const fyEnd = financialYearForDate(end);
 
   if (fyStart === fyEnd) {
-    const totalDays = Math.round((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24));
-    return [{ year: fyStart, days: totalDays }];
+    return [{ year: fyStart, days: daysBetweenInclusive(start, end) }];
   }
 
-  const boundary = new Date(`${fyStart + 1}-04-01T00:00:00`);
-  const daysInFirst = Math.round((boundary.getTime() - start.getTime()) / (1000 * 60 * 60 * 24));
-  const daysInSecond = Math.round((end.getTime() - boundary.getTime()) / (1000 * 60 * 60 * 24));
+  const results: Array<{ year: number; days: number }> = [];
+  let current = start;
 
-  return [
-    { year: fyStart, days: daysInFirst },
-    { year: fyEnd, days: daysInSecond },
-  ];
+  for (let fy = fyStart; fy <= fyEnd; fy++) {
+    const fyBoundaryEnd = new Date(`${fy + 1}-03-31T00:00:00`);
+    const segmentEnd = fy === fyEnd ? end : fyBoundaryEnd;
+    results.push({ year: fy, days: daysBetweenInclusive(current, segmentEnd) });
+    if (fy < fyEnd) {
+      current = new Date(`${fy + 1}-04-01T00:00:00`);
+    }
+  }
+
+  return results;
 }
 
 function computeCapitalAllowances(
@@ -102,12 +112,15 @@ function computeTaxForYear(
   profit: number,
   rate: CTRate,
   associatedCompanies: number,
+  fyDays: number,
+  totalDays: number,
 ): { tax: number; marginalRelief: number } {
   if (profit <= 0) return { tax: 0, marginalRelief: 0 };
 
   const divisor = associatedCompanies + 1;
-  const lowerLimit = rate.smallProfitsLimit / divisor;
-  const upperLimit = rate.marginalReliefUpperLimit / divisor;
+  const daysProportion = fyDays / totalDays;
+  const lowerLimit = (rate.smallProfitsLimit / divisor) * daysProportion;
+  const upperLimit = (rate.marginalReliefUpperLimit / divisor) * daysProportion;
 
   if (profit <= lowerLimit) {
     return { tax: Math.round(profit * rate.smallProfitsRate * 100) / 100, marginalRelief: 0 };
@@ -122,6 +135,62 @@ function computeTaxForYear(
   const tax = Math.round((mainTax - marginalRelief) * 100) / 100;
 
   return { tax, marginalRelief: Math.round(marginalRelief * 100) / 100 };
+}
+
+const MERGED_CREDIT_RATE = 0.20;
+const ERIS_ADDITIONAL_DEDUCTION_RATE = 0.86;
+const ERIS_PAYABLE_CREDIT_RATE = 0.145;
+
+function computeRD(
+  rdInput: RDClaimInput,
+  taxAdjustedTradingProfit: number,
+  corporationTax: number,
+): RDComputationResult {
+  const qe = rdInput.qualifyingExpenditure;
+
+  if (rdInput.scheme === 'eris') {
+    const totalExp = rdInput.totalExpenditure ?? 0;
+    const rdIntensityRatio = totalExp > 0 ? qe / totalExp : 0;
+    const additionalDeduction = Math.round(qe * ERIS_ADDITIONAL_DEDUCTION_RATE * 100) / 100;
+    const enhancedLoss = taxAdjustedTradingProfit - additionalDeduction;
+    const surrenderableAmount = Math.max(0, Math.abs(Math.min(0, enhancedLoss)));
+    const payableCreditAmount = Math.round(surrenderableAmount * ERIS_PAYABLE_CREDIT_RATE * 100) / 100;
+
+    return {
+      scheme: 'eris',
+      qualifyingExpenditure: qe,
+      additionalDeductionRate: ERIS_ADDITIONAL_DEDUCTION_RATE,
+      additionalDeduction,
+      enhancedLoss: Math.min(0, enhancedLoss),
+      surrenderableAmount,
+      payableCreditRate: ERIS_PAYABLE_CREDIT_RATE,
+      payableCreditAmount,
+      rdIntensityRatio: Math.round(rdIntensityRatio * 10000) / 10000,
+      netBenefit: additionalDeduction + payableCreditAmount,
+    };
+  }
+
+  // Merged scheme
+  const creditAmount = Math.round(qe * MERGED_CREDIT_RATE * 100) / 100;
+  const creditSetOffAgainstCT = Math.min(creditAmount, corporationTax);
+  const excessCredit = Math.round((creditAmount - creditSetOffAgainstCT) * 100) / 100;
+
+  const payeNicCap = rdInput.payeNicLiability ?? Infinity;
+  const payableCredit = Math.round(Math.min(excessCredit, payeNicCap) * 100) / 100;
+  const creditSurrendered = excessCredit - payableCredit;
+
+  return {
+    scheme: 'merged',
+    qualifyingExpenditure: qe,
+    creditRate: MERGED_CREDIT_RATE,
+    creditAmount,
+    creditSetOffAgainstCT,
+    excessCredit,
+    payeNicCap: rdInput.payeNicLiability,
+    payableCredit,
+    creditSurrendered: Math.round(creditSurrendered * 100) / 100,
+    netBenefit: creditSetOffAgainstCT + payableCredit,
+  };
 }
 
 export function computeTax(filing: CT600Filing): TaxComputationResult {
@@ -141,7 +210,16 @@ export function computeTax(filing: CT600Filing): TaxComputationResult {
   const adjustedTradingProfit = profitLossPerAccounts + totalAddBacks;
 
   const ca = computeCapitalAllowances(filing.tax.capitalAllowances);
-  const taxAdjustedTradingProfit = adjustedTradingProfit - ca.totalAllowances;
+  let taxAdjustedTradingProfit = adjustedTradingProfit - ca.totalAllowances;
+
+  // ERIS: additional deduction reduces trading profit before loss/relief calculations
+  const rdInput = filing.tax.rdClaim;
+  const preRDTradingProfit = taxAdjustedTradingProfit;
+  let erisDeduction = 0;
+  if (rdInput && rdInput.scheme === 'eris') {
+    erisDeduction = Math.round(rdInput.qualifyingExpenditure * ERIS_ADDITIONAL_DEDUCTION_RATE * 100) / 100;
+    taxAdjustedTradingProfit -= erisDeduction;
+  }
 
   const tradingProfitForCT = Math.max(0, taxAdjustedTradingProfit);
   const currentYearTradingLoss =
@@ -179,14 +257,19 @@ export function computeTax(filing: CT600Filing): TaxComputationResult {
       profit,
       rate,
       filing.tax.associatedCompanies,
+      split.days,
+      totalDays,
     );
     totalTax += tax;
     totalMarginalRelief += marginalRelief;
 
+    const divisor = filing.tax.associatedCompanies + 1;
+    const lowerLimit = (rate.smallProfitsLimit / divisor) * proportion;
+    const upperLimit = (rate.marginalReliefUpperLimit / divisor) * proportion;
     const effectiveRate = profit > 0
-      ? profit <= rate.smallProfitsLimit / (filing.tax.associatedCompanies + 1)
+      ? profit <= lowerLimit
         ? rate.smallProfitsRate
-        : profit >= rate.marginalReliefUpperLimit / (filing.tax.associatedCompanies + 1)
+        : profit >= upperLimit
           ? rate.mainRate
           : tax / profit
       : 0;
@@ -201,7 +284,17 @@ export function computeTax(filing: CT600Filing): TaxComputationResult {
   });
 
   const corporationTax = Math.round(totalTax * 100) / 100;
-  const netCorporationTax = corporationTax;
+
+  // R&D: compute credit/deduction and apply set-off
+  let rd: RDComputationResult | undefined;
+  let netCorporationTax = corporationTax;
+
+  if (rdInput) {
+    rd = computeRD(rdInput, preRDTradingProfit, corporationTax);
+    if (rd.scheme === 'merged' && rd.creditSetOffAgainstCT) {
+      netCorporationTax = Math.round((corporationTax - rd.creditSetOffAgainstCT) * 100) / 100;
+    }
+  }
 
   return {
     profitLossPerAccounts,
@@ -222,11 +315,15 @@ export function computeTax(filing: CT600Filing): TaxComputationResult {
     marginalRelief: totalMarginalRelief,
     netCorporationTax,
     tradingLossCarriedForward,
+    rd,
   };
 }
 
 export function computeCT600Boxes(filing: CT600Filing, result: TaxComputationResult): CT600Boxes {
   const fy = result.financialYears;
+  const tradingProfits = Math.max(0, result.taxAdjustedTradingProfit);
+  const lossesBfSetAgainstTradingProfits = Math.min(result.lossesUsed, tradingProfits);
+  const taxAlreadyPaid = filing.tax.taxAlreadyPaid ?? 0;
 
   const boxes: CT600Boxes = {
     box1: filing.company.name,
@@ -236,9 +333,9 @@ export function computeCT600Boxes(filing: CT600Filing, result: TaxComputationRes
     box30: filing.period.startDate,
     box35: filing.period.endDate,
     box145: filing.profitAndLoss?.current.turnover ?? 0,
-    box155: Math.max(0, result.taxAdjustedTradingProfit),
-    box160: result.lossesUsed,
-    box165: Math.max(0, result.taxAdjustedTradingProfit) - result.lossesUsed,
+    box155: tradingProfits,
+    box160: lossesBfSetAgainstTradingProfits,
+    box165: Math.max(0, tradingProfits - lossesBfSetAgainstTradingProfits),
     box172: result.nonTradingLoanIncome,
     box235: result.totalProfitsBeforeReliefs,
     box285: result.currentYearLossRelief,
@@ -252,8 +349,8 @@ export function computeCT600Boxes(filing: CT600Filing, result: TaxComputationRes
     box430: result.corporationTax,
     box440: result.netCorporationTax,
     box475: result.netCorporationTax,
-    box510: result.netCorporationTax,
-    box525: result.netCorporationTax,
+    box510: taxAlreadyPaid,
+    box525: Math.max(0, result.netCorporationTax - taxAlreadyPaid),
     box780: result.tradingLossCarriedForward,
   };
 
@@ -262,6 +359,21 @@ export function computeCT600Boxes(filing: CT600Filing, result: TaxComputationRes
     boxes.box385 = fy[1].profit;
     boxes.box390 = fy[1].rate * 100;
     boxes.box395 = fy[1].tax;
+  }
+
+  if (result.rd) {
+    if (result.rd.scheme === 'merged') {
+      boxes.box530 = result.rd.creditAmount;
+      boxes.box535 = result.rd.creditSetOffAgainstCT;
+      if (result.rd.payableCredit && result.rd.payableCredit > 0) {
+        boxes.box540 = result.rd.payableCredit;
+      }
+    } else {
+      boxes.box660 = result.rd.additionalDeduction;
+      if (result.rd.payableCreditAmount && result.rd.payableCreditAmount > 0) {
+        boxes.box665 = result.rd.payableCreditAmount;
+      }
+    }
   }
 
   return boxes;

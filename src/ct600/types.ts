@@ -12,11 +12,13 @@ export interface TaxData {
   addBacks: TaxAddBacks;
   capitalAllowances: CapitalAllowancesInput;
   losses: LossesInput;
+  rdClaim?: RDClaimInput;
 
   nonTradingLoanIncome: number;
   qualifyingDonations: number;
 
   associatedCompanies: number;
+  taxAlreadyPaid?: number;
 
   declarant: {
     name: string;
@@ -55,6 +57,20 @@ export interface LossesInput {
   claimCurrentYearRelief: boolean;
 }
 
+export interface RDClaimInput {
+  scheme: 'merged' | 'eris';
+  qualifyingExpenditure: number;
+  staffCosts?: number;
+  subcontractorCosts?: number;
+  consumables?: number;
+  software?: number;
+  otherQualifying?: number;
+  // ERIS: total company expenditure to verify ≥30% R&D intensity
+  totalExpenditure?: number;
+  // PAYE/NIC liability for capping payable credit (merged scheme)
+  payeNicLiability?: number;
+}
+
 export interface HMRCCredentials {
   gatewayUserId: string;
   gatewayPassword: string;
@@ -86,6 +102,33 @@ export interface TaxComputationResult {
   netCorporationTax: number;
 
   tradingLossCarriedForward: number;
+
+  rd?: RDComputationResult;
+}
+
+export interface RDComputationResult {
+  scheme: 'merged' | 'eris';
+  qualifyingExpenditure: number;
+
+  // Merged scheme
+  creditRate?: number;
+  creditAmount?: number;
+  creditSetOffAgainstCT?: number;
+  excessCredit?: number;
+  payeNicCap?: number;
+  payableCredit?: number;
+  creditSurrendered?: number;
+
+  // ERIS
+  additionalDeductionRate?: number;
+  additionalDeduction?: number;
+  enhancedLoss?: number;
+  surrenderableAmount?: number;
+  payableCreditRate?: number;
+  payableCreditAmount?: number;
+
+  rdIntensityRatio?: number;
+  netBenefit: number;
 }
 
 export interface CapitalAllowancesComputed {
@@ -139,4 +182,11 @@ export interface CT600Boxes {
   box510: number;
   box525: number;
   box780: number;
+
+  // R&D boxes
+  box530?: number; // R&D expenditure credit (merged scheme credit amount)
+  box535?: number; // R&D expenditure credit set against CT
+  box540?: number; // R&D payable credit
+  box660?: number; // ERIS enhanced expenditure (additional deduction)
+  box665?: number; // ERIS payable tax credit
 }

@@ -1,3 +1,5 @@
+import { extractTag, extractTagContent, extractAttribute } from '../utils/xml.js';
+
 export interface HMRCSubmissionResponse {
   qualifier: string;
   correlationId: string;
@@ -25,21 +27,6 @@ const HMRC_POLL_ENDPOINTS = {
   test: 'https://test-transaction-engine.tax.service.gov.uk/poll',
   live: 'https://transaction-engine.tax.service.gov.uk/poll',
 } as const;
-
-function extractTag(xml: string, tag: string): string | undefined {
-  const regex = new RegExp(`<${tag}[^>]*>([^<]*)</${tag}>`, 'i');
-  return xml.match(regex)?.[1];
-}
-
-function extractTagContent(xml: string, tag: string): string | undefined {
-  const regex = new RegExp(`<${tag}[^>]*>(.*?)</${tag}>`, 'is');
-  return xml.match(regex)?.[1];
-}
-
-function extractAttribute(xml: string, tag: string, attr: string): string | undefined {
-  const regex = new RegExp(`<${tag}[^>]*${attr}="([^"]*)"`, 'i');
-  return xml.match(regex)?.[1];
-}
 
 function parseResponse(xml: string): HMRCSubmissionResponse {
   const qualifier = extractTag(xml, 'Qualifier') || 'unknown';

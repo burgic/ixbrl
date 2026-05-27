@@ -1,5 +1,5 @@
 export { generateIxbrl } from './generator/ixbrl.js';
-export { validateFiling } from './validator/validator.js';
+export { validateFiling, validateCT600Filing } from './validator/validator.js';
 export {
   buildAccountsSubmission,
   buildStatusRequest,
@@ -48,9 +48,11 @@ export type {
   TaxAddBacks,
   CapitalAllowancesInput,
   LossesInput,
+  RDClaimInput,
   HMRCCredentials,
   TaxComputationResult,
   CapitalAllowancesComputed,
+  RDComputationResult,
   FinancialYearSplit,
   CT600Boxes,
 } from './ct600/types.js';

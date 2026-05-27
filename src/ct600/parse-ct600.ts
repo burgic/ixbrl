@@ -1,3 +1,5 @@
+import { extractTag, extractTagContent } from '../utils/xml.js';
+
 export interface PriorCT600Data {
   companyName?: string;
   companyNumber?: string;
@@ -20,21 +22,11 @@ export interface PriorCT600Data {
   caPoolCarriedForward?: number;
 }
 
-function extractTag(xml: string, tag: string): string | undefined {
-  const regex = new RegExp(`<${tag}[^>]*>([^<]*)</${tag}>`, 'i');
-  return xml.match(regex)?.[1]?.trim();
-}
-
 function extractMoney(xml: string, tag: string): number | undefined {
   const val = extractTag(xml, tag);
   if (val === undefined) return undefined;
   const num = parseFloat(val);
   return isNaN(num) ? undefined : num;
-}
-
-function extractTagContent(xml: string, tag: string): string | undefined {
-  const regex = new RegExp(`<${tag}[^>]*>(.*?)</${tag}>`, 'is');
-  return xml.match(regex)?.[1];
 }
 
 export function parseCT600Xml(xml: string): PriorCT600Data {

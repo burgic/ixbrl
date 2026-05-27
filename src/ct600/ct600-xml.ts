@@ -3,11 +3,9 @@ import type { CT600Filing, CT600Boxes, TaxComputationResult } from './types.js';
 
 const CT_NS = 'http://www.govtalk.gov.uk/taxation/CT/5';
 const ENVELOPE_NS = 'http://www.govtalk.gov.uk/CM/envelope';
-const SCHEMA_VERSION = '2024-v1.99';
+const SCHEMA_VERSION = '2024-v1.0';
 
-function escapeXml(s: string): string {
-  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-}
+import { escapeXml } from '../utils/xml.js';
 
 function money(value: number): string {
   return value.toFixed(2);
@@ -28,10 +26,10 @@ function buildCompanyTaxReturn(
   let attachments = '';
   if (computationIxbrl || accountsIxbrl) {
     const compB64 = computationIxbrl
-      ? Buffer.from(computationIxbrl.replace(/^﻿/, ''), 'utf-8').toString('base64')
+      ? Buffer.from(computationIxbrl.replace(/^\uFEFF/, ''), 'utf-8').toString('base64')
       : '';
     const acctB64 = accountsIxbrl
-      ? Buffer.from(accountsIxbrl.replace(/^﻿/, ''), 'utf-8').toString('base64')
+      ? Buffer.from(accountsIxbrl.replace(/^\uFEFF/, ''), 'utf-8').toString('base64')
       : '';
 
     attachments = `
@@ -108,12 +106,20 @@ function buildCompanyTaxReturn(
               </Details>
             </FinancialYearTwo>` : ''}
           </CorporationTaxChargeable>
-          <CorporationTax>${money(boxes.box430)}</CorporationTax>
+          <CorporationTax>${money(boxes.box430)}</CorporationTax>${result.marginalRelief > 0 ? `
+          <MarginalRelief>${money(result.marginalRelief)}</MarginalRelief>` : ''}
           <NetCorporationTaxChargeable>${money(boxes.box440)}</NetCorporationTaxChargeable>
-        </CompanyTaxCalculation>
+        </CompanyTaxCalculation>${boxes.box530 !== undefined || boxes.box660 !== undefined ? `
+        <RDRelief>${boxes.box530 !== undefined ? `
+          <RDExpenditureCredit>${money(boxes.box530)}</RDExpenditureCredit>` : ''}${boxes.box535 !== undefined ? `
+          <RDCreditSetAgainstCT>${money(boxes.box535)}</RDCreditSetAgainstCT>` : ''}${boxes.box540 !== undefined ? `
+          <RDPayableCredit>${money(boxes.box540)}</RDPayableCredit>` : ''}${boxes.box660 !== undefined ? `
+          <RDEnhancedExpenditure>${money(boxes.box660)}</RDEnhancedExpenditure>` : ''}${boxes.box665 !== undefined ? `
+          <RDPayableTaxCredit>${money(boxes.box665)}</RDPayableTaxCredit>` : ''}
+        </RDRelief>` : ''}
         <CalculationOfTaxOutstandingOrOverpaid>
-          <NetCorporationTaxLiability>${money(boxes.box475)}</NetCorporationTaxLiability>
-          <TaxChargeable>${money(boxes.box510)}</TaxChargeable>
+          <NetCorporationTaxLiability>${money(boxes.box475)}</NetCorporationTaxLiability>${boxes.box510 > 0 ? `
+          <TaxAlreadyPaid>${money(boxes.box510)}</TaxAlreadyPaid>` : ''}
           <TaxPayable>${money(boxes.box525)}</TaxPayable>
         </CalculationOfTaxOutstandingOrOverpaid>${result.tradingLossCarriedForward > 0 ? `
         <Losses>

@@ -190,6 +190,32 @@ export function buildContexts(filing: Filing): XbrlContext[] {
   }
 
   contexts.push({
+    id: 'equity-shares-current',
+    entityScheme: scheme,
+    entityIdentifier: companyNumber,
+    period: { instant: filing.period.endDate },
+    segments: [
+      {
+        dimension: DIMENSIONS.equityClasses.dimension,
+        member: DIMENSIONS.equityClasses.values['ordinary-shares'],
+      },
+    ],
+  });
+
+  contexts.push({
+    id: 'equity-shares-prior',
+    entityScheme: scheme,
+    entityIdentifier: companyNumber,
+    period: { instant: filing.priorPeriod.endDate },
+    segments: [
+      {
+        dimension: DIMENSIONS.equityClasses.dimension,
+        member: DIMENSIONS.equityClasses.values['ordinary-shares'],
+      },
+    ],
+  });
+
+  contexts.push({
     id: 'creditors-within-one-year',
     entityScheme: scheme,
     entityIdentifier: companyNumber,

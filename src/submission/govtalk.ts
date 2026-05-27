@@ -1,5 +1,6 @@
 import { createHash } from 'crypto';
 import type { SubmissionConfig, CompanyType } from '../types/filing.js';
+import { extractTag, extractTagContent } from '../utils/xml.js';
 
 const GATEWAY_URL = 'https://xmlgw.companieshouse.gov.uk/v1-0/xmlgw/Gateway';
 
@@ -134,18 +135,6 @@ export interface GatewayError {
   type: string;
   text: string;
   location?: string;
-}
-
-function extractTag(xml: string, tag: string): string | undefined {
-  const regex = new RegExp(`<${tag}[^>]*>([^<]*)</${tag}>`, 'i');
-  const match = xml.match(regex);
-  return match?.[1];
-}
-
-function extractTagContent(xml: string, tag: string): string | undefined {
-  const regex = new RegExp(`<${tag}[^>]*>(.*?)</${tag}>`, 'is');
-  const match = xml.match(regex);
-  return match?.[1];
 }
 
 export function parseGatewayResponse(xml: string): GatewayResponse {

@@ -8,6 +8,7 @@ export interface TaxonomyConcept {
   signReversed: boolean;
   unitRef?: 'GBP' | 'pure';
   decimals?: string;
+  requiresDimension?: string;
 }
 
 export const BALANCE_SHEET_CONCEPTS: Record<string, TaxonomyConcept> = {
@@ -55,7 +56,7 @@ export const BALANCE_SHEET_CONCEPTS: Record<string, TaxonomyConcept> = {
     tag: 'uk-core:PrepaymentsAccruedIncomeNotExpressedWithinCurrentAssetSubtotal',
     periodType: 'instant',
     balance: 'debit',
-    signReversed: true,
+    signReversed: false,
     unitRef: 'GBP',
     decimals: '0',
   },
@@ -146,6 +147,7 @@ export const BALANCE_SHEET_CONCEPTS: Record<string, TaxonomyConcept> = {
     signReversed: false,
     unitRef: 'GBP',
     decimals: '0',
+    requiresDimension: 'equityClasses',
   },
   profitAndLossAccount: {
     tag: 'uk-core:RetainedEarningsAccumulatedLosses',

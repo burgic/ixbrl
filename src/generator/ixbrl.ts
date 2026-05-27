@@ -15,16 +15,7 @@ import {
   formatMoney,
 } from './facts.js';
 import { IXBRL_STYLES } from './styles.js';
-
-function formatDateLong(dateStr: string): string {
-  const date = new Date(dateStr + 'T00:00:00');
-  const day = date.getDate();
-  const months = [
-    'January', 'February', 'March', 'April', 'May', 'June',
-    'July', 'August', 'September', 'October', 'November', 'December',
-  ];
-  return `${day} ${months[date.getMonth()]} ${date.getFullYear()}`;
-}
+import { formatDateLong } from '../utils/xml.js';
 
 function renderBalanceSheetRow(
   label: string,
@@ -299,7 +290,11 @@ function buildBalanceSheetRows(filing: Filing): string {
   rows.push('        <tr class="spacer"><td></td><td></td><td></td></tr>');
 
   rows.push('        <tr class="row heading"><td class="label" colspan="3">Capital and reserves</td></tr>');
-  rows.push(renderBalanceSheetRow('Called up share capital', 'shareCapital', filing, { indent: true }));
+  rows.push(renderBalanceSheetRow('Called up share capital', 'shareCapital', filing, {
+    indent: true,
+    contextCurrent: 'equity-shares-current',
+    contextPrior: 'equity-shares-prior',
+  }));
   rows.push(renderBalanceSheetRow('Profit and loss account', 'profitAndLossAccount', filing, { indent: true }));
   rows.push('        <tr class="spacer"><td></td><td></td><td></td></tr>');
   rows.push(renderBalanceSheetRow('Total equity', 'equity', filing, { isTotal: true }));

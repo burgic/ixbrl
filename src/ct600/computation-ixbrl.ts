@@ -1,5 +1,6 @@
 import type { CT600Filing, TaxComputationResult } from './types.js';
 import { IXBRL_STYLES } from '../generator/styles.js';
+import { escapeXml, formatMoney as formatMoneyUtil, formatDateLong } from '../utils/xml.js';
 
 const TAXONOMY_DATE = '2024-01-01';
 
@@ -22,14 +23,8 @@ const CT_NS = {
 const CT_SCHEMA_REF = `http://www.hmrc.gov.uk/schemas/ct/comp/${TAXONOMY_DATE}/ct-comp-${TAXONOMY_DATE.substring(0, 4)}.xsd`;
 const DPL_SCHEMA_REF = `https://xbrl.frc.org.uk/dpl/${TAXONOMY_DATE}/dpl-${TAXONOMY_DATE}.xsd`;
 
-function escapeXml(s: string): string {
-  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-}
-
 function formatMoney(value: number): string {
-  const abs = Math.abs(value);
-  const formatted = abs.toLocaleString('en-GB', { minimumFractionDigits: 0, maximumFractionDigits: 0 });
-  return value < 0 ? `(${formatted})` : formatted;
+  return formatMoneyUtil(value);
 }
 
 function moneyFact(tag: string, value: number, ctx: string): string {
@@ -55,12 +50,6 @@ function rateFact(tag: string, value: number, ctx: string): string {
 
 function yearFact(tag: string, value: number, ctx: string): string {
   return `<ix:nonFraction name="${tag}" contextRef="${ctx}" unitRef="pure" decimals="0">${value}</ix:nonFraction>`;
-}
-
-function formatDateLong(dateStr: string): string {
-  const d = new Date(dateStr + 'T00:00:00');
-  const months = ['January','February','March','April','May','June','July','August','September','October','November','December'];
-  return `${d.getDate()} ${months[d.getMonth()]} ${d.getFullYear()}`;
 }
 
 function buildContexts(filing: CT600Filing): string {
@@ -302,7 +291,7 @@ ${result.nonTradingLoanIncome > 0 ? `            <tr class="row">
 ${result.currentYearLossRelief > 0 ? `            <tr class="row">
               <td class="label">Less: current year trading loss set against total profits (s37 CTA 2010)</td>
               <td class="value"></td>
-              <td class="value">(${moneyFact('ct-comp:TradingLossesOfThisOrLaterAP', result.currentYearLossRelief, 'company-period')})</td>
+              <td class="value">(${moneyFact('ct-comp:TradingLossesSetAgainstTotalProfits', result.currentYearLossRelief, 'company-period')})</td>
             </tr>` : ''}
 ${result.lossesUsed > 0 ? `            <tr class="row">
               <td class="label">Less: trading losses brought forward</td>
@@ -346,13 +335,64 @@ ${result.marginalRelief > 0 ? `            <tr class="row">
           </tbody>
         </table>
 
+${result.rd ? `        <div class="section-header">R&amp;D Tax Relief</div>
+        <table class="sheet">
+          <tbody>${result.rd.scheme === 'merged' ? `
+            <tr class="row">
+              <td class="label">Qualifying R&amp;D expenditure</td>
+              <td class="value"></td>
+              <td class="value">${formatMoney(result.rd.qualifyingExpenditure)}</td>
+            </tr>
+            <tr class="row">
+              <td class="label">R&amp;D expenditure credit @ ${((result.rd.creditRate ?? 0) * 100).toFixed(0)}%</td>
+              <td class="value"></td>
+              <td class="value">${moneyFact('ct-comp:RDExpenditureCredit', result.rd.creditAmount ?? 0, 'company-period')}</td>
+            </tr>
+            <tr class="row">
+              <td class="label">Credit set off against Corporation Tax</td>
+              <td class="value"></td>
+              <td class="value">(${moneyFact('ct-comp:RDExpenditureCreditSetAgainstCT', result.rd.creditSetOffAgainstCT ?? 0, 'company-period')})</td>
+            </tr>${(result.rd.payableCredit ?? 0) > 0 ? `
+            <tr class="row">
+              <td class="label">Payable R&amp;D credit${result.rd.payeNicCap !== undefined ? ' (capped at PAYE/NIC)' : ''}</td>
+              <td class="value"></td>
+              <td class="value">${moneyFact('ct-comp:RDPayableCredit', result.rd.payableCredit ?? 0, 'company-period')}</td>
+            </tr>` : ''}` : `
+            <tr class="row">
+              <td class="label">Qualifying R&amp;D expenditure</td>
+              <td class="value"></td>
+              <td class="value">${formatMoney(result.rd.qualifyingExpenditure)}</td>
+            </tr>
+            <tr class="row">
+              <td class="label">R&amp;D intensity ratio</td>
+              <td class="value"></td>
+              <td class="value">${((result.rd.rdIntensityRatio ?? 0) * 100).toFixed(1)}%</td>
+            </tr>
+            <tr class="row">
+              <td class="label">ERIS additional deduction @ ${((result.rd.additionalDeductionRate ?? 0) * 100).toFixed(0)}%</td>
+              <td class="value"></td>
+              <td class="value">${moneyFact('ct-comp:RDEnhancedExpenditure', result.rd.additionalDeduction ?? 0, 'trade-period')}</td>
+            </tr>${(result.rd.payableCreditAmount ?? 0) > 0 ? `
+            <tr class="row">
+              <td class="label">Surrenderable trading loss</td>
+              <td class="value"></td>
+              <td class="value">${formatMoney(result.rd.surrenderableAmount ?? 0)}</td>
+            </tr>
+            <tr class="row">
+              <td class="label">ERIS payable tax credit @ ${((result.rd.payableCreditRate ?? 0) * 100).toFixed(1)}%</td>
+              <td class="value"></td>
+              <td class="value">${moneyFact('ct-comp:RDPayableTaxCredit', result.rd.payableCreditAmount ?? 0, 'company-period')}</td>
+            </tr>` : ''}`}
+          </tbody>
+        </table>
+` : ''}
 ${result.tradingLossCarriedForward > 0 ? `        <div class="section-header">Losses</div>
         <table class="sheet">
           <tbody>
             <tr class="row">
-              <td class="label">Trading loss of this period</td>
+              <td class="label">Trading loss carried forward</td>
               <td class="value"></td>
-              <td class="value">${moneyFact('ct-comp:TradingLossesOfThisOrLaterAP', result.tradingLossCarriedForward, 'company-period')}</td>
+              <td class="value">${moneyFact('ct-comp:TradingLossesCarriedForwardTotal', result.tradingLossCarriedForward, 'trade-instant')}</td>
             </tr>
           </tbody>
         </table>` : ''}

@@ -1,21 +1,8 @@
 import type { TaxonomyConcept } from '../taxonomy/concepts.js';
-
-function escapeXml(str: string): string {
-  return str
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&apos;');
-}
+import { escapeXml, formatMoney as formatMoneyShared } from '../utils/xml.js';
 
 export function formatMoney(value: number): string {
-  const abs = Math.abs(value);
-  const formatted = abs.toLocaleString('en-GB');
-  if (value < 0) {
-    return `(${formatted})`;
-  }
-  return formatted;
+  return formatMoneyShared(value);
 }
 
 export function renderMoneyFact(
